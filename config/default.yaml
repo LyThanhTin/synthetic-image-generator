@@ -1,0 +1,11 @@
+application:
+  title: "Synthetic Image Generator"
+  window_width: 1280
+  window_height: 720
+  vsync: true
+
+rendering:
+  opengl_version: "3.3 Core"
+  background_color: [0.08, 0.10, 0.14, 1.0]
+  image_width: 640
+  image_height: 480

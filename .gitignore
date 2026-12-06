@@ -45,3 +45,5 @@ data/generated/*
 *.out
 *.synctex.gz
 *.toc
+
+# Other local files

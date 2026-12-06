@@ -1,7 +1,10 @@
 from .shader import *
 import OpenGL.GL as GL
 import cv2
-import glfw
+
+
+
+
 class VAO(object):
     def __init__(self):
 
@@ -10,6 +13,10 @@ class VAO(object):
         GL.glBindVertexArray(0)
         self.vbo = {}
         self.ebo = None
+        self.line_ebo = None
+        self.n_line_idx = 0
+
+
 
     def add_vbo(self, location, data,
                ncomponents=3, dtype=GL.GL_FLOAT, normalized=False, stride=0, offset=None):
@@ -30,35 +37,30 @@ class VAO(object):
         GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, indices, GL.GL_STATIC_DRAW)
         self.deactivate()
 
-    def cleanup(self):
-        """Release OpenGL resources while a valid GLFW context exists."""
-        if self.vao is None:
-            return
-
-        try:
-            if glfw.get_current_context() is None:
-                return
-            GL.glDeleteVertexArrays(1, [self.vao])
-            if self.vbo:
-                GL.glDeleteBuffers(len(self.vbo), list(self.vbo.values()))
-            if self.ebo is not None:
-                GL.glDeleteBuffers(1, [self.ebo])
-        except Exception:
-            # Cleanup must never raise during interpreter shutdown.
-            pass
-        finally:
-            self.vao = None
-            self.vbo.clear()
-            self.ebo = None
+    def add_line_ebo(self, indices):
+        """Second EBO: modeling edges as GL_LINES (key L). Call with VAO not required after fill EBO."""
+        self.activate()
+        self.line_ebo = GL.glGenBuffers(1)
+        GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, self.line_ebo)
+        GL.glBufferData(GL.GL_ELEMENT_ARRAY_BUFFER, indices, GL.GL_STATIC_DRAW)
+        self.n_line_idx = int(indices.shape[0])
+        if self.ebo is not None:
+            GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, self.ebo)
+        self.deactivate()
 
     def __del__(self):
-        self.cleanup()
+        GL.glDeleteVertexArrays(1, [self.vao])
+        GL.glDeleteBuffers(1, list(self.vbo.values()))
+        extras = [b for b in (self.ebo, self.line_ebo) if b is not None]
+        if extras:
+            GL.glDeleteBuffers(len(extras), extras)
 
     def activate(self):
         GL.glBindVertexArray(self.vao)  # activated
 
     def deactivate(self):
         GL.glBindVertexArray(0)  # activated
+
 class UManager(object):
     def __init__(self, shader):
         self.shader = shader

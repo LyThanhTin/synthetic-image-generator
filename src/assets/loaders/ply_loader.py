@@ -1,6 +1,7 @@
 
 import struct
 import numpy as np
+from .uv_utils import planar_face_uvs
 
 
 class PLYLoader:
@@ -48,6 +49,7 @@ class PLYLoader:
         self.vertex_properties = []
         self.elements = []
         self.format = None
+        self.texcoords = []
 
     def load(self):
         with open(self.filename, "rb") as file:
@@ -56,49 +58,94 @@ class PLYLoader:
             vertices = []
             normals = []
             colors = []
+            texcoords = []
             faces = []
 
             if self.format == "ascii":
                 self._read_ascii_data(
-                    file, vertices, normals, colors, faces
+                    file, vertices, normals, colors, texcoords, faces
                 )
             else:
                 self._read_binary_data(
-                    file, vertices, normals, colors, faces
+                    file, vertices, normals, colors, texcoords, faces
                 )
 
-        vertices = np.asarray(vertices, dtype=np.float32).reshape(-1, 3)
+        source_vertices = np.asarray(vertices, dtype=np.float32).reshape(-1, 3)
+        source_normals = (
+            np.asarray(normals, dtype=np.float32).reshape(-1, 3)
+            if len(normals) == len(source_vertices) else None
+        )
+        source_colors = (
+            np.asarray(colors, dtype=np.float32).reshape(-1, 3)
+            if len(colors) == len(source_vertices) else None
+        )
+        source_uvs = (
+            np.asarray(texcoords, dtype=np.float32).reshape(-1, 2)
+            if len(texcoords) == len(source_vertices) else None
+        )
 
-        indices = []
-        for face in faces:
-            if len(face) < 3:
-                continue
-
-            # Triangle fan: (0, 1, 2), (0, 2, 3), ...
-            for i in range(1, len(face) - 1):
-                indices.extend([face[0], face[i], face[i + 1]])
-
-        indices = np.asarray(indices, dtype=np.uint32)
-
-        if len(normals) == len(vertices):
-            normals = np.asarray(normals, dtype=np.float32).reshape(-1, 3)
+        if source_uvs is not None:
+            # Preserve authored UVs and the original shared-vertex topology.
+            indices = []
+            for face in faces:
+                if len(face) < 3:
+                    continue
+                for i in range(1, len(face) - 1):
+                    indices.extend([face[0], face[i], face[i + 1]])
+            vertices_out = source_vertices
+            colors_out = source_colors
+            uvs_out = source_uvs
+            if source_normals is not None:
+                normals_out = source_normals
+            else:
+                normals_out = self._compute_normals(
+                    source_vertices, np.asarray(indices, dtype=np.uint32)
+                )
         else:
-            normals = self._compute_normals(vertices, indices)
+            # Generate an independent planar UV layout per polygon. Duplicate
+            # polygon vertices so each face can occupy its own [0, 1] UV square.
+            vertices_out, normals_out, colors_out, uvs_out, indices = [], [], [], [], []
+            for face in faces:
+                if len(face) < 3:
+                    continue
+                if any(index < 0 or index >= len(source_vertices) for index in face):
+                    raise ValueError(f"Face index out of range in PLY file: {self.filename}")
+                face_positions = source_vertices[face]
+                face_uvs = planar_face_uvs(face_positions)
+                base = len(vertices_out)
+                vertices_out.extend(face_positions.tolist())
+                uvs_out.extend(face_uvs.tolist())
+                if source_colors is not None:
+                    colors_out.extend(source_colors[face].tolist())
+                if source_normals is not None:
+                    normals_out.extend(source_normals[face].tolist())
+                for i in range(1, len(face) - 1):
+                    indices.extend([base, base + i, base + i + 1])
 
-        if len(colors) == len(vertices):
-            colors = np.asarray(colors, dtype=np.float32).reshape(-1, 3)
-        else:
-            colors = None
-
-        if len(vertices) == 0:
-            raise ValueError(f"No vertices found in PLY file: {self.filename}")
-
-        if len(indices) and int(indices.max()) >= len(vertices):
-            raise ValueError(
-                f"Face index out of range in PLY file: {self.filename}"
+            vertices_out = np.asarray(vertices_out, dtype=np.float32).reshape(-1, 3)
+            uvs_out = np.asarray(uvs_out, dtype=np.float32).reshape(-1, 2)
+            colors_out = (
+                np.asarray(colors_out, dtype=np.float32).reshape(-1, 3)
+                if source_colors is not None else None
+            )
+            indices = np.asarray(indices, dtype=np.uint32)
+            normals_out = (
+                np.asarray(normals_out, dtype=np.float32).reshape(-1, 3)
+                if source_normals is not None
+                else self._compute_normals(vertices_out, indices)
             )
 
-        return vertices, normals, colors, indices
+        vertices_out = np.asarray(vertices_out, dtype=np.float32).reshape(-1, 3)
+        normals_out = np.asarray(normals_out, dtype=np.float32).reshape(-1, 3)
+        indices = np.asarray(indices, dtype=np.uint32)
+        self.texcoords = np.asarray(uvs_out, dtype=np.float32).reshape(-1, 2)
+
+        if len(vertices_out) == 0:
+            raise ValueError(f"No vertices found in PLY file: {self.filename}")
+        if len(indices) and int(indices.max()) >= len(vertices_out):
+            raise ValueError(f"Face index out of range in PLY file: {self.filename}")
+
+        return vertices_out, normals_out, colors_out, indices
 
     def _parse_header(self, file):
         first_line = file.readline().decode("ascii", errors="strict").strip()
@@ -207,7 +254,7 @@ class PLYLoader:
         if not required.issubset(set(self.vertex_properties)):
             raise ValueError("PLY vertex properties must include x, y, and z.")
 
-    def _read_ascii_data(self, file, vertices, normals, colors, faces):
+    def _read_ascii_data(self, file, vertices, normals, colors, texcoords, faces):
         for element in self.elements:
             for _ in range(element["count"]):
                 # Blank lines are harmless in ASCII PLY data. Skip them
@@ -249,10 +296,10 @@ class PLYLoader:
 
                 self._store_record(
                     element["name"], record, lists,
-                    vertices, normals, colors, faces
+                    vertices, normals, colors, texcoords, faces
                 )
 
-    def _read_binary_data(self, file, vertices, normals, colors, faces):
+    def _read_binary_data(self, file, vertices, normals, colors, texcoords, faces):
         endian = "<" if self.format == "binary_little_endian" else ">"
 
         for element in self.elements:
@@ -282,7 +329,7 @@ class PLYLoader:
 
                 self._store_record(
                     element["name"], record, lists,
-                    vertices, normals, colors, faces
+                    vertices, normals, colors, texcoords, faces
                 )
 
     @classmethod
@@ -298,7 +345,7 @@ class PLYLoader:
     @staticmethod
     def _store_record(
         element_name, record, lists,
-        vertices, normals, colors, faces
+        vertices, normals, colors, texcoords, faces
     ):
         if element_name == "vertex":
             vertices.append([
@@ -307,6 +354,13 @@ class PLYLoader:
 
             if all(k in record for k in ("nx", "ny", "nz")):
                 normals.append([record["nx"], record["ny"], record["nz"]])
+
+            # Common PLY UV naming conventions: u/v, s/t, or texture_u/texture_v.
+            uv_pairs = (("u", "v"), ("s", "t"), ("texture_u", "texture_v"))
+            for u_key, v_key in uv_pairs:
+                if u_key in record and v_key in record:
+                    texcoords.append([record[u_key], record[v_key]])
+                    break
 
             color_keys = ("red", "green", "blue")
             if all(k in record for k in color_keys):
@@ -358,16 +412,12 @@ class PLYLoader:
         return normals
 
 
-def load_ply(filename, shading="phong"):
-    from core.mesh import Mesh
-
+def load_ply(filename):
+    """Load a PLY file into CPU-side MeshData (no OpenGL context required)."""
+    from ..mesh_data import MeshData
     loader = PLYLoader(filename)
     vertices, normals, colors, indices = loader.load()
-
-    return Mesh(
-        vertices=vertices,
-        normals=normals,
-        colors=colors,
-        indices=indices,
-        shading=shading,
+    return MeshData(
+        vertices=vertices, normals=normals, indices=indices,
+        colors=colors, texcoords=loader.texcoords
     )

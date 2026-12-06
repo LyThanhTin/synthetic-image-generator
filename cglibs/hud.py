@@ -34,6 +34,7 @@ _SHADING_KEYS = (
     ('I', 'Vertex color', 'interp'),
     ('T', 'Texture', 'texture'),
     ('E', 'Edges', 'edge'),
+    ('B', 'Blinn-Phong', 'blinn'),
 )
 
 _FONT_CANDIDATES = (
@@ -45,6 +46,7 @@ _FONT_CANDIDATES = (
     '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf',
     '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf',
 )
+
 
 def _font(size):
     for path in _FONT_CANDIDATES:
@@ -64,6 +66,13 @@ def help_rows(viewer):
         if hasattr(drawable, 'selected_texture'):
             has_side_switch = True
 
+    extra = []
+    for src in list(viewer.drawables) + [viewer]:
+        keys = getattr(src, 'help_keys', None)
+        if keys is None:
+            continue
+        extra.extend(keys() if callable(keys) else keys)
+
     rows = []
     if shading:
         rows.append(('', f'Now: {shading.upper()}', True))
@@ -73,18 +82,34 @@ def help_rows(viewer):
     for key, label, mode in _SHADING_KEYS:
         if mode in programs:
             rows.append((key, label, shading == mode))
-    rows.append(('W', 'Wire / points / fill', False))
+    if not getattr(viewer, 'hide_wire_key', False):
+        rows.append(('W', 'Wire / points / fill', False))
+    for drawable in viewer.drawables:
+        if hasattr(drawable, 'draw_as_lines'):
+            rows.append(('L', 'Lines (shape edges)', bool(drawable.draw_as_lines)))
+            break
     if has_side_switch:
         rows.append(('1 / 2', 'Switch side image', False))
+    for key, label, on in extra:
+        rows.append((key, label, on))
     rows.append(('H', 'Hide / show this help', False))
     rows.append(('Q', 'Quit', False))
 
-    if getattr(viewer, 'depth', False):
+    mouse_fn = getattr(viewer, 'help_mouse', None)
+    if mouse_fn is not None:
+        mouse_rows = mouse_fn() if callable(mouse_fn) else mouse_fn
+    elif getattr(viewer, 'depth', False):
+        mouse_rows = [
+            ('Drag', 'Rotate', False),
+            ('Scroll', 'Zoom', False),
+            ('Right-drag', 'Pan', False),
+        ]
+    else:
+        mouse_rows = None
+    if mouse_rows:
         rows.append(('', '', False))
         rows.append(('', 'Mouse', False))
-        rows.append(('Drag', 'Rotate', False))
-        rows.append(('Scroll', 'Zoom', False))
-        rows.append(('Right-drag', 'Pan', False))
+        rows.extend(mouse_rows)
     return rows
 
 
@@ -98,6 +123,7 @@ def help_text(viewer):
         else:
             lines.append(f'{key:<10} {label}')
     return '\n'.join(lines)
+
 
 class HelpOverlay:
     """Textured panel in the top-left corner. Uses texture unit 7."""
@@ -147,17 +173,13 @@ class HelpOverlay:
     def draw(self, win):
         import glfw
         fw, fh = glfw.get_framebuffer_size(win)
-        win_w, win_h = glfw.get_window_size(win)
         pw, ph = self.size
-        # Keep the HUD margin visually consistent in window pixels.
-        margin = 14 * (fw / max(win_w, 1))
-        # Top-right position
-        x1 = 1.0 - 2.0 * margin / fw
-        x0 = x1 - 2.0 * pw / fw
-
+        margin = 14 * (fw / max(glfw.get_window_size(win)[0], 1))
+        x0 = -1.0 + 2.0 * margin / fw
         y1 = 1.0 - 2.0 * margin / fh
+        x1 = x0 + 2.0 * pw / fw
         y0 = y1 - 2.0 * ph / fh
-
+        # NDC: v=0 is the first texture row = top of the PIL image
         quad = np.array([
             [x0, y1, 0.0, 0.0],
             [x0, y0, 0.0, 1.0],
@@ -167,38 +189,26 @@ class HelpOverlay:
 
         depth = GL.glIsEnabled(GL.GL_DEPTH_TEST)
         blend = GL.glIsEnabled(GL.GL_BLEND)
-
         GL.glDisable(GL.GL_DEPTH_TEST)
         GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFunc(
-            GL.GL_SRC_ALPHA,
-            GL.GL_ONE_MINUS_SRC_ALPHA
-        )
-
-        GL.glPolygonMode(
-            GL.GL_FRONT_AND_BACK,
-            GL.GL_FILL
-        )
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glPolygonMode(GL.GL_FRONT_AND_BACK, GL.GL_FILL)
 
         GL.glUseProgram(self.shader.render_idx)
         GL.glActiveTexture(GL.GL_TEXTURE0 + self._UNIT)
         GL.glBindTexture(GL.GL_TEXTURE_2D, self.tex)
-
         GL.glBindVertexArray(self.vao)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
         GL.glBufferSubData(GL.GL_ARRAY_BUFFER, 0, quad)
-
         GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
-
         GL.glBindVertexArray(0)
 
         if depth:
             GL.glEnable(GL.GL_DEPTH_TEST)
-
         if not blend:
             GL.glDisable(GL.GL_BLEND)
-
         GL.glActiveTexture(GL.GL_TEXTURE0)
+
 
 def _render_panel(rows):
     font = _font(16)

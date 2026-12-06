@@ -1,0 +1,56 @@
+scene:
+  name: "Three Object Layout"
+  seed: 42
+  background_color: [0.055, 0.075, 0.11, 1.0]
+  lighting:
+    position: [3.0, 4.0, 5.0]
+    ambient: 0.55
+    diffuse: 0.95
+    specular: 0.75
+    shininess: 32
+  camera:
+    position: [0, 0, 8]
+    target: [0, 0, 0]
+    fov: 45
+  objects:
+    - instance_id: 1
+      name: "Left Cube"
+      model: "assets/models/cube.obj"
+      category_id: 1
+      metadata:
+        category_name: "cube"
+        material:
+          color: [0.95, 0.35, 0.22]
+          pattern: checker
+          pattern_scale: 3.0
+      transform:
+        position: [-2.0, 0.0, 0.0]
+        rotation: [15, 25, 0]
+        scale: [0.75, 0.75, 0.75]
+    - instance_id: 2
+      name: "Center Cube"
+      model: "assets/models/cube.obj"
+      category_id: 1
+      metadata:
+        category_name: "cube"
+        material:
+          color: [0.25, 0.65, 0.95]
+          pattern: stripes
+          pattern_scale: 5.0
+      transform:
+        position: [0.0, 0.0, 0.0]
+        rotation: [0, 35, 0]
+        scale: [1.0, 1.0, 1.0]
+    - instance_id: 3
+      name: "Right PLY"
+      model: "assets/models/cube.ply"
+      category_id: 2
+      metadata:
+        category_name: "ply_object"
+        material:
+          color: [0.45, 0.9, 0.48]
+          pattern: solid
+      transform:
+        position: [2.0, 0.0, 0.0]
+        rotation: [0, -25, 15]
+        scale: [0.75, 0.75, 0.75]

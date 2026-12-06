@@ -14,13 +14,16 @@
 
 layout(location = 0) in vec3 position;  // vertex position (object space)
 layout(location = 1) in vec3 color;     // vertex color (used as albedo)
-layout(location = 2) in vec3 normal;    // vertex normal (object space)
+layout(location = 2) in vec3 normal;
+layout(location = 3) in vec2 texcoord;    // vertex normal (object space)
 
 uniform mat4 projection, modelview;
 
 out vec3 normal_interp;   // view-space normal → will be interpolated
 out vec3 vertPos;         // view-space position → will be interpolated
 out vec3 colorInterp;     // albedo → will be interpolated
+out vec3 objectPosition;
+out vec2 texcoordInterp;  // object-space coordinates for procedural patterns
 
 void main() {
     // Transform position to view space
@@ -37,6 +40,8 @@ void main() {
     mat3 normal_matrix = transpose(inverse(mat3(modelview)));
     normal_interp = normal_matrix * normal;
     colorInterp = color;
+    objectPosition = position;
+    texcoordInterp = texcoord;
 
     gl_Position = projection * vertPos4;
 }

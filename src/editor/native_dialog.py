@@ -56,7 +56,7 @@ def select_folder(title="Select output folder"):
                     ("ulFlags", wintypes.UINT), ("lpfn", ctypes.c_void_p),
                     ("lParam", wintypes.LPARAM), ("iImage", ctypes.c_int)]
     display = ctypes.create_unicode_buffer(1024)
-    info = BROWSEINFOW(None, None, display, title, 0x0001 | 0x0040, None, 0, 0)
+    info = BROWSEINFOW(None, None, ctypes.cast(display, wintypes.LPWSTR), title, 0x0001 | 0x0040, None, 0, 0)
     pidl = ctypes.windll.shell32.SHBrowseForFolderW(ctypes.byref(info))
     if not pidl:
         return None

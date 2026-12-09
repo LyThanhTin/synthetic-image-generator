@@ -203,8 +203,7 @@ synthetic-image-generator/
 - [Automatic UV Mapping](docs/automatic-uv-mapping.md) — OBJ/PLY UV fallback behavior and limitations.
 - [Texture Rendering](docs/final-texture-rendering.md) — MTL loading, manual texture overrides, and rendering behavior.
 - [PLY Texture Support](docs/ply-texture-support.md) — supported PLY UV properties.
-- [Milestones 1–6](docs/milestone1.md) — implementation history and milestone-level functionality.
-- [Assignment 1 Code Reuse](docs/assignment1_reuse.md) — reused components and architectural notes.
+- [Milestones 6](docs/milestone6.md) — implementation history and milestone-level functionality.
 
 ## Development and validation
 
